@@ -1,5 +1,7 @@
 # Controle de Equipamentos
 
+**Português** | [English](README.en.md)
+
 Controle de empréstimo de notebooks, celulares, headsets e outros equipamentos de uma empresa fictícia.
 As telas usam **Angular com PO UI** e a API é escrita em **TL++ (AdvPL)** para o Protheus.
 
