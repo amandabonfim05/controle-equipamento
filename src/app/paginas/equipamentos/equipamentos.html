@@ -1,0 +1,87 @@
+<po-page-list p-title="Equipamentos" [p-actions]="acoesPagina" [p-filter]="filtro">
+  <div class="po-row">
+    <po-select
+      class="po-sm-6 po-lg-3"
+      name="filtroSituacao"
+      p-label="Situação"
+      [p-options]="filtroSituacoes"
+      [ngModel]="consulta.situacao || 'TODAS'"
+      (p-change)="pesquisar({ situacao: $event === 'TODAS' ? '' : $event })"
+    />
+    <po-select
+      class="po-sm-6 po-lg-3"
+      name="filtroCategoria"
+      p-label="Categoria"
+      [p-options]="filtroCategorias"
+      [ngModel]="consulta.categoria || 'TODAS'"
+      (p-change)="pesquisar({ categoria: $event === 'TODAS' ? '' : $event })"
+    />
+  </div>
+
+  <po-table
+    [p-columns]="colunas"
+    [p-items]="itens()"
+    [p-actions]="acoesTabela"
+    [p-loading]="carregando()"
+    [p-striped]="true"
+    [p-show-more-disabled]="!temMais()"
+    [p-literals]="{ noData: 'Nenhum equipamento encontrado' }"
+    (p-show-more)="carregarMais()"
+  />
+</po-page-list>
+
+<po-modal
+  #modal
+  [p-title]="editando() ? 'Editar equipamento' : 'Novo equipamento'"
+  [p-primary-action]="confirmar"
+  [p-secondary-action]="fechar"
+>
+  <form #formulario="ngForm" class="po-row">
+    <po-input
+      class="po-md-12"
+      name="descricao"
+      p-label="Descrição"
+      [(ngModel)]="dados.descricao"
+      [p-required]="true"
+      [p-maxlength]="40"
+    />
+    <po-input
+      class="po-md-6"
+      name="marca"
+      p-label="Marca"
+      [(ngModel)]="dados.marca"
+      [p-optional]="true"
+      [p-maxlength]="30"
+    />
+    <po-input
+      class="po-md-6"
+      name="patrimonio"
+      p-label="Patrimônio"
+      [(ngModel)]="dados.patrimonio"
+      [p-required]="true"
+      [p-maxlength]="15"
+    />
+    <po-select
+      class="po-md-6"
+      name="categoria"
+      p-label="Categoria"
+      [ngModel]="dados.categoria"
+      (ngModelChange)="dados.categoria = $event"
+      [p-options]="categorias"
+      [p-required]="true"
+    />
+    @if (editando()?.situacao === '2') {
+      <po-info class="po-md-6" p-label="Situação" p-value="Emprestado (muda na devolução)" />
+    } @else {
+      <po-select
+        class="po-md-6"
+        name="situacao"
+        p-label="Situação"
+        [ngModel]="dados.situacao"
+        (ngModelChange)="dados.situacao = $event"
+        [p-options]="situacoes"
+        [p-required]="true"
+      />
+    }
+  </form>
+</po-modal>

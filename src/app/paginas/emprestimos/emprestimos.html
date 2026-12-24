@@ -1,0 +1,95 @@
+<po-page-list p-title="Empréstimos" [p-actions]="acoesPagina" [p-filter]="filtro">
+  <div class="po-row">
+    <po-select
+      class="po-sm-6 po-lg-3"
+      name="filtroSituacao"
+      p-label="Situação"
+      [p-options]="filtroSituacoes"
+      [ngModel]="consulta.situacao || 'TODAS'"
+      (p-change)="pesquisar({ situacao: $event === 'TODAS' ? '' : $event })"
+    />
+  </div>
+
+  <po-table
+    [p-columns]="colunas"
+    [p-items]="itens()"
+    [p-actions]="acoesTabela"
+    [p-loading]="carregando()"
+    [p-striped]="true"
+    [p-show-more-disabled]="!temMais()"
+    [p-literals]="{ noData: 'Nenhum empréstimo encontrado' }"
+    (p-show-more)="carregarMais()"
+  />
+</po-page-list>
+
+<po-modal
+  #modalNovo
+  p-title="Novo empréstimo"
+  [p-primary-action]="confirmarNovo"
+  [p-secondary-action]="cancelarNovo"
+>
+  <form #formulario="ngForm" class="po-row">
+    <po-combo
+      class="po-md-12"
+      name="equipamento"
+      p-label="Equipamento disponível"
+      [ngModel]="dados.equipamento"
+      (ngModelChange)="dados.equipamento = $event"
+      [p-options]="disponiveis()"
+      [p-required]="true"
+    />
+    <po-input
+      class="po-md-6"
+      name="colaborador"
+      p-label="Colaborador"
+      [(ngModel)]="dados.colaborador"
+      [p-required]="true"
+      [p-maxlength]="40"
+    />
+    <po-input
+      class="po-md-6"
+      name="setor"
+      p-label="Setor"
+      [(ngModel)]="dados.setor"
+      [p-required]="true"
+      [p-maxlength]="30"
+    />
+    <po-datepicker
+      class="po-md-6"
+      name="dataPrevista"
+      p-label="Devolução prevista"
+      [(ngModel)]="dados.dataPrevista"
+      [p-min-date]="hoje"
+      [p-max-date]="limite"
+      [p-required]="true"
+      p-error-pattern="Escolha uma data de hoje até 90 dias"
+    />
+    <po-input
+      class="po-md-12"
+      name="observacao"
+      p-label="Observação"
+      [(ngModel)]="dados.observacao"
+      [p-optional]="true"
+      [p-maxlength]="100"
+    />
+  </form>
+</po-modal>
+
+<po-modal
+  #modalDevolucao
+  p-title="Registrar devolução"
+  p-size="sm"
+  [p-primary-action]="confirmarDevolucao"
+  [p-secondary-action]="cancelarDevolucao"
+>
+  @if (devolvendo(); as item) {
+    <po-info p-label="Equipamento" [p-value]="item.descricaoEquipamento" />
+    <po-info class="po-mt-2" p-label="Colaborador" [p-value]="item.colaborador" />
+    <po-checkbox
+      class="po-mt-2"
+      name="manutencao"
+      p-label="Voltou com defeito: enviar para manutenção"
+      [(ngModel)]="manutencao"
+    />
+  }
+</po-modal>

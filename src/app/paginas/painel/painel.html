@@ -1,0 +1,47 @@
+<po-page-default p-title="Painel">
+  @if (demonstracao) {
+    <p class="aviso po-mb-3">
+      Demonstração com dados fictícios. As alterações ficam só neste navegador.
+    </p>
+  }
+
+  <div class="po-row">
+    @for (item of indicadores(); track item.id) {
+      <po-widget
+        class="po-sm-6 po-lg-3 po-mb-3"
+        [attr.data-indicador]="item.id"
+        [p-title]="item.rotulo"
+        p-primary-label="Ver lista"
+        (p-primary-action)="abrir(item.rota, item.situacao)"
+      >
+        <p class="valor" [class.alerta]="item.id === 'atrasados' && !!item.valor">
+          {{ item.valor ?? '–' }}
+        </p>
+      </po-widget>
+    }
+  </div>
+
+  <div class="po-row">
+    <po-widget class="po-md-12 po-lg-6 po-mb-3" p-title="Equipamentos por categoria">
+      @if (resumo()) {
+        <po-chart
+          [p-type]="tipoGrafico"
+          [p-categories]="categorias"
+          [p-series]="series()"
+          [p-options]="opcoesGrafico"
+          [p-height]="280"
+        />
+      }
+    </po-widget>
+
+    <po-widget class="po-md-12 po-lg-6 po-mb-3" p-title="Devoluções atrasadas">
+      <po-table
+        [p-columns]="colunas"
+        [p-items]="atrasados()"
+        [p-loading]="carregando()"
+        [p-hide-columns-manager]="true"
+        [p-literals]="{ noData: 'Nenhuma devolução atrasada' }"
+      />
+    </po-widget>
+  </div>
+</po-page-default>

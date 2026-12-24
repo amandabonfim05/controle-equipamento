@@ -1,0 +1,113 @@
+#include "tlpp-core.th"
+#include "totvs.ch"
+
+namespace custom.controleequipamentos
+
+class CeqRegras
+
+    public data nPrazoMaximo as numeric
+
+    public method new() as object
+    public method erro(nStatus as numeric, cCodigo as character, cMensagem as character, cDetalhe as character) as json
+    public method situacaoEmprestimo(cPrevista as character, cDevolucao as character) as character
+    public method validarEquipamento(jDados as json, cSituacaoAtual as character, lPatrimonioExiste as logical) as json
+    public method validarEmprestimo(jDados as json) as json
+    public method validarDisponibilidade(cSituacao as character, cDescricao as character, cPatrimonio as character) as json
+    private method validarTexto(cValor as character, cRotulo as character, nMaximo as numeric, lObrigatorio as logical) as json
+
+endclass
+
+method new() as object class CeqRegras
+    ::nPrazoMaximo := 90
+return self
+
+method erro(nStatus as numeric, cCodigo as character, cMensagem as character, cDetalhe as character) as json class CeqRegras
+    local jResposta := JsonObject():new() as json
+    local jErro     := JsonObject():new() as json
+
+    default cDetalhe := ""
+
+    jErro["code"]            := cCodigo
+    jErro["message"]         := EncodeUTF8(cMensagem)
+    jErro["detailedMessage"] := EncodeUTF8(cDetalhe)
+
+    jResposta["status"] := nStatus
+    jResposta["body"]   := jErro
+return jResposta
+
+method situacaoEmprestimo(cPrevista as character, cDevolucao as character) as character class CeqRegras
+    local cSituacao := "ABERTO" as character
+
+    if !Empty(cDevolucao)
+        cSituacao := "DEVOLVIDO"
+    elseif DToS(Date()) > cPrevista
+        cSituacao := "ATRASADO"
+    endif
+return cSituacao
+
+method validarTexto(cValor as character, cRotulo as character, nMaximo as numeric, lObrigatorio as logical) as json class CeqRegras
+    local jErro := Nil as json
+
+    if lObrigatorio .and. Empty(cValor)
+        jErro := ::erro(400, "CEQ001", "Informe o campo " + cRotulo + ".")
+    elseif Len(cValor) > nMaximo
+        jErro := ::erro(400, "CEQ002", "O campo " + cRotulo + " aceita até " + cValToChar(nMaximo) + " caracteres.")
+    endif
+return jErro
+
+method validarEquipamento(jDados as json, cSituacaoAtual as character, lPatrimonioExiste as logical) as json class CeqRegras
+    local jErro       := Nil as json
+    local lEmprestado := (cSituacaoAtual == "2") as logical
+
+    jErro := ::validarTexto(jDados["descricao"], "Descrição", 40, .T.)
+    if jErro == Nil
+        jErro := ::validarTexto(jDados["marca"], "Marca", 30, .F.)
+    endif
+    if jErro == Nil
+        jErro := ::validarTexto(jDados["patrimonio"], "Patrimônio", 15, .T.)
+    endif
+    if jErro == Nil .and. AScan({"NOTEBOOK", "CELULAR", "HEADSET", "MONITOR", "OUTROS"}, {|x| x == jDados["categoria"]}) == 0
+        jErro := ::erro(400, "CEQ003", "Categoria inválida.")
+    endif
+    if jErro == Nil .and. AScan({"1", "2", "3", "4"}, {|x| x == jDados["situacao"]}) == 0
+        jErro := ::erro(400, "CEQ004", "Situação inválida.")
+    endif
+    if jErro == Nil .and. lEmprestado != (jDados["situacao"] == "2")
+        jErro := ::erro(409, "CEQ005", "A situação Emprestado só muda pelo empréstimo ou pela devolução.")
+    endif
+    if jErro == Nil .and. lPatrimonioExiste
+        jErro := ::erro(409, "CEQ006", "Já existe equipamento com o patrimônio " + jDados["patrimonio"] + ".")
+    endif
+return jErro
+
+method validarEmprestimo(jDados as json) as json class CeqRegras
+    local jErro     := Nil as json
+    local cPrevista := StrTran(jDados["dataPrevista"], "-", "") as character
+    local dPrevista := SToD(cPrevista) as date
+
+    jErro := ::validarTexto(jDados["colaborador"], "Colaborador", 40, .T.)
+    if jErro == Nil
+        jErro := ::validarTexto(jDados["setor"], "Setor", 30, .T.)
+    endif
+    if jErro == Nil
+        jErro := ::validarTexto(jDados["observacao"], "Observação", 100, .F.)
+    endif
+    if jErro == Nil
+        if Len(jDados["dataPrevista"]) != 10 .or. Empty(dPrevista) .or. DToS(dPrevista) != cPrevista
+            jErro := ::erro(400, "CEQ007", "Informe uma data prevista de devolução válida.")
+        elseif dPrevista < Date()
+            jErro := ::erro(400, "CEQ008", "A devolução prevista não pode ser anterior a hoje.")
+        elseif dPrevista > Date() + ::nPrazoMaximo
+            jErro := ::erro(400, "CEQ009", "O prazo máximo do empréstimo é de " + cValToChar(::nPrazoMaximo) + " dias.")
+        endif
+    endif
+return jErro
+
+method validarDisponibilidade(cSituacao as character, cDescricao as character, cPatrimonio as character) as json class CeqRegras
+    local jErro := Nil as json
+
+    if cSituacao != "1"
+        jErro := ::erro(409, "CEQ011", "Este equipamento não está disponível.", ;
+            cDescricao + " (" + cPatrimonio + ") está emprestado, em manutenção ou baixado.")
+    endif
+return jErro

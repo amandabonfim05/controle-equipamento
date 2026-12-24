@@ -1,0 +1,495 @@
+#include "tlpp-core.th"
+#include "totvs.ch"
+
+namespace custom.controleequipamentos
+
+#define TRAVA "CEQ_GRAVACAO"
+
+class CeqServico
+
+    private data oRegras as object
+
+    public method new() as object
+    public method resumo() as json
+    public method listarEquipamentos(jQuery as json) as json
+    public method incluirEquipamento(jCorpo as json) as json
+    public method alterarEquipamento(cCodigo as character, jCorpo as json) as json
+    public method excluirEquipamento(cCodigo as character) as json
+    public method listarEmprestimos(jQuery as json) as json
+    public method emprestar(jCorpo as json) as json
+    public method devolver(cNumero as character, jCorpo as json) as json
+
+    private method gravarEquipamento(cCodigo as character, jCorpo as json) as json
+    private method gravarEmprestimo(jDados as json) as json
+    private method gravarDevolucao(cNumero as character, lManutencao as logical) as json
+    private method lerEquipamento(jCorpo as json) as json
+    private method jsonEquipamento() as json
+    private method jsonEmprestimo() as json
+    private method emUso() as json
+
+endclass
+
+method new() as object class CeqServico
+    ::oRegras := CeqRegras():new()
+
+    dbSelectArea("ZZ1")
+    dbSelectArea("ZZ2")
+return self
+
+method resumo() as json class CeqServico
+    local jResumo     := JsonObject():new() as json
+    local jItem       := Nil as json
+    local aCategorias := {"NOTEBOOK", "CELULAR", "HEADSET", "MONITOR", "OUTROS"} as array
+    local aItens      := {} as array
+    local cFiltroZZ1  := "" as character
+    local cQuery      := "" as character
+    local nI          := 0 as numeric
+
+    cFiltroZZ1 := " FROM " + RetSqlName("ZZ1") + " ZZ1 WHERE ZZ1_FILIAL = ? AND ZZ1.D_E_L_E_T_ = ' '"
+
+    cQuery := "SELECT COUNT(*) TOTAL" + cFiltroZZ1 + " AND ZZ1_SITUAC = ?"
+    jResumo["disponiveis"] := contar(cQuery, {xFilial("ZZ1"), "1"})
+    jResumo["emprestados"] := contar(cQuery, {xFilial("ZZ1"), "2"})
+    jResumo["manutencao"]  := contar(cQuery, {xFilial("ZZ1"), "3"})
+
+    cQuery := "SELECT COUNT(*) TOTAL FROM " + RetSqlName("ZZ2") + " ZZ2"
+    cQuery += " WHERE ZZ2_FILIAL = ? AND ZZ2.D_E_L_E_T_ = ' ' AND ZZ2_DTDEV = ? AND ZZ2_DTPREV < ?"
+    jResumo["atrasados"] := contar(cQuery, {xFilial("ZZ2"), Space(8), DToS(Date())})
+
+    for nI := 1 to Len(aCategorias)
+        jItem := JsonObject():new()
+        jItem["categoria"] := aCategorias[nI]
+
+        cQuery := "SELECT COUNT(*) TOTAL" + cFiltroZZ1 + " AND ZZ1_CATEG = ? AND ZZ1_SITUAC <> ?"
+        jItem["total"] := contar(cQuery, {xFilial("ZZ1"), campo("ZZ1_CATEG", aCategorias[nI]), "4"})
+
+        cQuery := "SELECT COUNT(*) TOTAL" + cFiltroZZ1 + " AND ZZ1_CATEG = ? AND ZZ1_SITUAC = ?"
+        jItem["emprestados"] := contar(cQuery, {xFilial("ZZ1"), campo("ZZ1_CATEG", aCategorias[nI]), "2"})
+        AAdd(aItens, jItem)
+    next nI
+
+    jResumo["porCategoria"] := aItens
+return resposta(200, jResumo)
+
+method listarEquipamentos(jQuery as json) as json class CeqServico
+    local cFiltro := "" as character
+    local cBusca  := Upper(texto(jQuery, "search")) as character
+    local aParams := {xFilial("ZZ1")} as array
+
+    cFiltro := " FROM " + RetSqlName("ZZ1") + " ZZ1 WHERE ZZ1_FILIAL = ? AND ZZ1.D_E_L_E_T_ = ' '"
+
+    if !Empty(texto(jQuery, "situacao"))
+        cFiltro += " AND ZZ1_SITUAC = ?"
+        AAdd(aParams, texto(jQuery, "situacao"))
+    endif
+    if !Empty(texto(jQuery, "categoria"))
+        cFiltro += " AND ZZ1_CATEG = ?"
+        AAdd(aParams, campo("ZZ1_CATEG", texto(jQuery, "categoria")))
+    endif
+    if !Empty(cBusca)
+        cFiltro += " AND (ZZ1_CODIGO LIKE ? OR UPPER(ZZ1_DESCRI) LIKE ? OR UPPER(ZZ1_MARCA) LIKE ? OR ZZ1_PATRIM LIKE ?)"
+        repetir(aParams, "%" + cBusca + "%", 4)
+    endif
+return paginar("ZZ1", "ZZ1.R_E_C_N_O_ RECNO", cFiltro, "ZZ1_CODIGO", aParams, jQuery, {|| ::jsonEquipamento()})
+
+method incluirEquipamento(jCorpo as json) as json class CeqServico
+return ::gravarEquipamento("", jCorpo)
+
+method alterarEquipamento(cCodigo as character, jCorpo as json) as json class CeqServico
+return ::gravarEquipamento(cCodigo, jCorpo)
+
+method gravarEquipamento(cCodigo as character, jCorpo as json) as json class CeqServico
+    local jDados     := ::lerEquipamento(jCorpo) as json
+    local jResultado := Nil as json
+    local lInclui    := Empty(cCodigo) as logical
+    local lExiste    := .F. as logical
+    local cAtual     := "" as character
+    local oErro      := Nil as object
+
+    if !travar()
+        return ::emUso()
+    endif
+
+    try
+        ZZ1->(dbSetOrder(2))
+        if ZZ1->(dbSeek(xFilial("ZZ1") + campo("ZZ1_PATRIM", jDados["patrimonio"])))
+            lExiste := lInclui .or. ZZ1->ZZ1_CODIGO != campo("ZZ1_CODIGO", cCodigo)
+        endif
+
+        ZZ1->(dbSetOrder(1))
+        if !lInclui
+            if ZZ1->(dbSeek(xFilial("ZZ1") + campo("ZZ1_CODIGO", cCodigo)))
+                cAtual := ZZ1->ZZ1_SITUAC
+            else
+                jResultado := ::oRegras:erro(404, "CEQ010", "Equipamento não encontrado.")
+            endif
+        endif
+
+        if jResultado == Nil
+            jResultado := ::oRegras:validarEquipamento(jDados, cAtual, lExiste)
+        endif
+
+        if jResultado == Nil
+            if lInclui
+                cCodigo := GetSXENum("ZZ1", "ZZ1_CODIGO")
+            endif
+            if RecLock("ZZ1", lInclui)
+                if lInclui
+                    ZZ1->ZZ1_FILIAL := xFilial("ZZ1")
+                    ZZ1->ZZ1_CODIGO := cCodigo
+                endif
+                ZZ1->ZZ1_DESCRI := jDados["descricao"]
+                ZZ1->ZZ1_MARCA  := jDados["marca"]
+                ZZ1->ZZ1_CATEG  := jDados["categoria"]
+                ZZ1->ZZ1_PATRIM := jDados["patrimonio"]
+                ZZ1->ZZ1_SITUAC := jDados["situacao"]
+                ZZ1->(MsUnlock())
+                if lInclui
+                    ConfirmSX8()
+                endif
+                jResultado := resposta(iif(lInclui, 201, 200), ::jsonEquipamento())
+            else
+                if lInclui
+                    RollbackSX8()
+                endif
+                jResultado := ::emUso()
+            endif
+        endif
+    catch oErro
+        jResultado := falha(oErro)
+    endtry
+
+    UnLockByName(TRAVA, .T., .T.)
+return jResultado
+
+method excluirEquipamento(cCodigo as character) as json class CeqServico
+    local jResultado := Nil as json
+    local cChave     := campo("ZZ1_CODIGO", cCodigo) as character
+    local oErro      := Nil as object
+
+    if !travar()
+        return ::emUso()
+    endif
+
+    try
+        ZZ1->(dbSetOrder(1))
+        ZZ2->(dbSetOrder(2))
+        if !ZZ1->(dbSeek(xFilial("ZZ1") + cChave))
+            jResultado := ::oRegras:erro(404, "CEQ010", "Equipamento não encontrado.")
+        elseif ZZ2->(dbSeek(xFilial("ZZ2") + cChave))
+            jResultado := ::oRegras:erro(409, "CEQ012", "Equipamento com histórico de empréstimo não pode ser excluído.", ;
+                "Altere a situação para Baixado para tirá-lo de uso sem perder o histórico.")
+        elseif RecLock("ZZ1", .F.)
+            ZZ1->(dbDelete())
+            ZZ1->(MsUnlock())
+            jResultado := resposta(204, Nil)
+        else
+            jResultado := ::emUso()
+        endif
+    catch oErro
+        jResultado := falha(oErro)
+    endtry
+
+    UnLockByName(TRAVA, .T., .T.)
+return jResultado
+
+method listarEmprestimos(jQuery as json) as json class CeqServico
+    local cFiltro   := "" as character
+    local cBusca    := Upper(texto(jQuery, "search")) as character
+    local cSituacao := texto(jQuery, "situacao") as character
+    local aParams   := {xFilial("ZZ1"), xFilial("ZZ2")} as array
+
+    cFiltro := " FROM " + RetSqlName("ZZ2") + " ZZ2"
+    cFiltro += " INNER JOIN " + RetSqlName("ZZ1") + " ZZ1 ON ZZ1_FILIAL = ? AND ZZ1_CODIGO = ZZ2_EQUIP AND ZZ1.D_E_L_E_T_ = ' '"
+    cFiltro += " WHERE ZZ2_FILIAL = ? AND ZZ2.D_E_L_E_T_ = ' '"
+
+    do case
+        case cSituacao == "DEVOLVIDO"
+            cFiltro += " AND ZZ2_DTDEV <> ?"
+            AAdd(aParams, Space(8))
+        case cSituacao == "ATRASADO"
+            cFiltro += " AND ZZ2_DTDEV = ? AND ZZ2_DTPREV < ?"
+            AAdd(aParams, Space(8))
+            AAdd(aParams, DToS(Date()))
+        case cSituacao == "ABERTO"
+            cFiltro += " AND ZZ2_DTDEV = ? AND ZZ2_DTPREV >= ?"
+            AAdd(aParams, Space(8))
+            AAdd(aParams, DToS(Date()))
+    endcase
+
+    if !Empty(cBusca)
+        cFiltro += " AND (ZZ2_NUMERO LIKE ? OR UPPER(ZZ2_COLAB) LIKE ? OR UPPER(ZZ2_SETOR) LIKE ? OR UPPER(ZZ1_DESCRI) LIKE ?)"
+        repetir(aParams, "%" + cBusca + "%", 4)
+    endif
+return paginar("ZZ2", "ZZ2.R_E_C_N_O_ RECNO", cFiltro, "ZZ2_NUMERO DESC", aParams, jQuery, {|| ::jsonEmprestimo()})
+
+method emprestar(jCorpo as json) as json class CeqServico
+    local jDados     := JsonObject():new() as json
+    local jResultado := Nil as json
+    local cChave     := "" as character
+    local oErro      := Nil as object
+
+    jDados["equipamento"]  := texto(jCorpo, "equipamento")
+    jDados["colaborador"]  := texto(jCorpo, "colaborador")
+    jDados["setor"]        := texto(jCorpo, "setor")
+    jDados["dataPrevista"] := texto(jCorpo, "dataPrevista")
+    jDados["observacao"]   := texto(jCorpo, "observacao")
+
+    jResultado := ::oRegras:validarEmprestimo(jDados)
+    if jResultado != Nil
+        return jResultado
+    endif
+
+    cChave := campo("ZZ1_CODIGO", jDados["equipamento"])
+
+    if !travar()
+        return ::emUso()
+    endif
+
+    try
+        ZZ1->(dbSetOrder(1))
+        if ZZ1->(dbSeek(xFilial("ZZ1") + cChave))
+            jResultado := ::oRegras:validarDisponibilidade(ZZ1->ZZ1_SITUAC, AllTrim(ZZ1->ZZ1_DESCRI), AllTrim(ZZ1->ZZ1_PATRIM))
+        else
+            jResultado := ::oRegras:erro(404, "CEQ010", "Equipamento não encontrado.")
+        endif
+
+        if jResultado == Nil
+            jResultado := ::gravarEmprestimo(jDados)
+        endif
+    catch oErro
+        jResultado := falha(oErro)
+    endtry
+
+    UnLockByName(TRAVA, .T., .T.)
+return jResultado
+
+method gravarEmprestimo(jDados as json) as json class CeqServico
+    local jResultado := Nil as json
+    local oErro      := Nil as object
+
+    begin transaction
+        try
+            if RecLock("ZZ1", .F.)
+                ZZ1->ZZ1_SITUAC := "2"
+                ZZ1->(MsUnlock())
+
+                RecLock("ZZ2", .T.)
+                ZZ2->ZZ2_FILIAL := xFilial("ZZ2")
+                ZZ2->ZZ2_NUMERO := GetSXENum("ZZ2", "ZZ2_NUMERO")
+                ZZ2->ZZ2_EQUIP  := ZZ1->ZZ1_CODIGO
+                ZZ2->ZZ2_COLAB  := jDados["colaborador"]
+                ZZ2->ZZ2_SETOR  := jDados["setor"]
+                ZZ2->ZZ2_OBS    := jDados["observacao"]
+                ZZ2->ZZ2_DTEMP  := Date()
+                ZZ2->ZZ2_DTPREV := SToD(StrTran(jDados["dataPrevista"], "-", ""))
+                ZZ2->(MsUnlock())
+                ConfirmSX8()
+
+                jResultado := resposta(201, ::jsonEmprestimo())
+            else
+                jResultado := ::emUso()
+            endif
+        catch oErro
+            DisarmTransaction()
+            RollbackSX8()
+            jResultado := falha(oErro)
+        endtry
+    end transaction
+return jResultado
+
+method devolver(cNumero as character, jCorpo as json) as json class CeqServico
+    local jResultado  := Nil as json
+    local cChave      := campo("ZZ2_NUMERO", cNumero) as character
+    local lManutencao := .F. as logical
+    local oErro      := Nil as object
+
+    if ValType(jCorpo["manutencao"]) == "L"
+        lManutencao := jCorpo["manutencao"]
+    endif
+
+    if !travar()
+        return ::emUso()
+    endif
+
+    try
+        ZZ2->(dbSetOrder(1))
+        if !ZZ2->(dbSeek(xFilial("ZZ2") + cChave))
+            jResultado := ::oRegras:erro(404, "CEQ013", "Empréstimo não encontrado.")
+        elseif !Empty(ZZ2->ZZ2_DTDEV)
+            jResultado := ::oRegras:erro(409, "CEQ014", "Este empréstimo já foi devolvido.")
+        else
+            jResultado := ::gravarDevolucao(cChave, lManutencao)
+        endif
+    catch oErro
+        jResultado := falha(oErro)
+    endtry
+
+    UnLockByName(TRAVA, .T., .T.)
+return jResultado
+
+method gravarDevolucao(cNumero as character, lManutencao as logical) as json class CeqServico
+    local jResultado := Nil as json
+    local oErro      := Nil as object
+
+    ZZ1->(dbSetOrder(1))
+    if !ZZ1->(dbSeek(xFilial("ZZ1") + ZZ2->ZZ2_EQUIP))
+        return ::oRegras:erro(404, "CEQ010", "Equipamento não encontrado.")
+    endif
+
+    begin transaction
+        try
+            if RecLock("ZZ1", .F.) .and. RecLock("ZZ2", .F.)
+                ZZ1->ZZ1_SITUAC := iif(lManutencao, "3", "1")
+                ZZ2->ZZ2_DTDEV  := Date()
+                ZZ2->(MsUnlock())
+                ZZ1->(MsUnlock())
+                jResultado := resposta(200, ::jsonEmprestimo())
+            else
+                DisarmTransaction()
+                jResultado := ::emUso()
+            endif
+        catch oErro
+            DisarmTransaction()
+            jResultado := falha(oErro)
+        endtry
+    end transaction
+return jResultado
+
+method lerEquipamento(jCorpo as json) as json class CeqServico
+    local jDados := JsonObject():new() as json
+
+    jDados["descricao"]  := texto(jCorpo, "descricao")
+    jDados["marca"]      := texto(jCorpo, "marca")
+    jDados["categoria"]  := texto(jCorpo, "categoria")
+    jDados["patrimonio"] := Upper(texto(jCorpo, "patrimonio"))
+    jDados["situacao"]   := texto(jCorpo, "situacao")
+return jDados
+
+method jsonEquipamento() as json class CeqServico
+    local jItem := JsonObject():new() as json
+
+    jItem["codigo"]     := AllTrim(ZZ1->ZZ1_CODIGO)
+    jItem["descricao"]  := EncodeUTF8(AllTrim(ZZ1->ZZ1_DESCRI))
+    jItem["marca"]      := EncodeUTF8(AllTrim(ZZ1->ZZ1_MARCA))
+    jItem["categoria"]  := AllTrim(ZZ1->ZZ1_CATEG)
+    jItem["patrimonio"] := EncodeUTF8(AllTrim(ZZ1->ZZ1_PATRIM))
+    jItem["situacao"]   := ZZ1->ZZ1_SITUAC
+return jItem
+
+method jsonEmprestimo() as json class CeqServico
+    local jItem := JsonObject():new() as json
+
+    jItem["numero"]               := AllTrim(ZZ2->ZZ2_NUMERO)
+    jItem["equipamento"]          := AllTrim(ZZ2->ZZ2_EQUIP)
+    jItem["descricaoEquipamento"] := EncodeUTF8(AllTrim(Posicione("ZZ1", 1, xFilial("ZZ1") + ZZ2->ZZ2_EQUIP, "ZZ1_DESCRI")))
+    jItem["colaborador"]          := EncodeUTF8(AllTrim(ZZ2->ZZ2_COLAB))
+    jItem["setor"]                := EncodeUTF8(AllTrim(ZZ2->ZZ2_SETOR))
+    jItem["observacao"]           := EncodeUTF8(AllTrim(ZZ2->ZZ2_OBS))
+    jItem["dataEmprestimo"]       := dataIso(ZZ2->ZZ2_DTEMP)
+    jItem["dataPrevista"]         := dataIso(ZZ2->ZZ2_DTPREV)
+    jItem["dataDevolucao"]        := dataIso(ZZ2->ZZ2_DTDEV)
+    jItem["situacao"]             := ::oRegras:situacaoEmprestimo(DToS(ZZ2->ZZ2_DTPREV), DToS(ZZ2->ZZ2_DTDEV))
+return jItem
+
+method emUso() as json class CeqServico
+return ::oRegras:erro(409, "CEQ015", "Registro em uso por outra pessoa.", "Aguarde alguns segundos e tente de novo.")
+
+static function travar() as logical
+    local lTravou    := LockByName(TRAVA, .T., .T.) as logical
+    local nTentativa := 0 as numeric
+
+    while !lTravou .and. nTentativa < 10
+        Sleep(200)
+        lTravou := LockByName(TRAVA, .T., .T.)
+        nTentativa++
+    enddo
+return lTravou
+
+static function resposta(nStatus as numeric, xCorpo as variant) as json
+    local jResposta := JsonObject():new() as json
+
+    jResposta["status"] := nStatus
+    jResposta["body"]   := xCorpo
+return jResposta
+
+static function falha(oErro as object) as json
+    FWLogMsg("ERROR", , "CEQ", "CeqServico", , "500", oErro:description + CRLF + oErro:errorStack)
+return CeqRegras():new():erro(500, "CEQ500", "Não foi possível concluir a operação.", "Consulte o log do servidor.")
+
+static function texto(jDados as json, cChave as character) as character
+    local cTexto        := "" as character
+    local xValor        := Nil as variant
+    local xDecodificado := Nil as variant
+
+    if ValType(jDados) == "J"
+        xValor := jDados[cChave]
+        if ValType(xValor) == "C"
+            xDecodificado := DecodeUTF8(xValor)
+            cTexto        := AllTrim(iif(xDecodificado == Nil, xValor, xDecodificado))
+        endif
+    endif
+return cTexto
+
+static function campo(cCampo as character, cValor as character) as character
+return PadR(cValor, TamSX3(cCampo)[1])
+
+static function dataIso(dData as date) as character
+    local cData := DToS(dData) as character
+return iif(Empty(dData), "", SubStr(cData, 1, 4) + "-" + SubStr(cData, 5, 2) + "-" + SubStr(cData, 7, 2))
+
+static function repetir(aParams as array, xValor as variant, nVezes as numeric)
+    local nI := 0 as numeric
+
+    for nI := 1 to nVezes
+        AAdd(aParams, xValor)
+    next nI
+return
+
+static function preparar(cQuery as character, aParams as array) as character
+    local oConsulta := FWPreparedStatement():new(cQuery) as object
+    local nI        := 0 as numeric
+
+    for nI := 1 to Len(aParams)
+        if ValType(aParams[nI]) == "N"
+            oConsulta:setNumeric(nI, aParams[nI])
+        else
+            oConsulta:setString(nI, aParams[nI])
+        endif
+    next nI
+return oConsulta:getFixQuery()
+
+static function contar(cQuery as character, aParams as array) as numeric
+return MPSysExecScalar(preparar(cQuery, aParams), "TOTAL")
+
+static function inteiro(jQuery as json, cChave as character, nPadrao as numeric) as numeric
+    local nValor := Int(Val(texto(jQuery, cChave))) as numeric
+return iif(nValor > 0, nValor, nPadrao)
+
+static function paginar(cTabela as character, cCampos as character, cFiltro as character, cOrdem as character, ;
+                        aParams as array, jQuery as json, bJson as codeblock) as json
+    local jPagina  := JsonObject():new() as json
+    local aItens   := {} as array
+    local aPagina  := AClone(aParams) as array
+    local cAlias   := GetNextAlias() as character
+    local cQuery   := "" as character
+    local nPagina  := inteiro(jQuery, "page", 1) as numeric
+    local nTamanho := Min(100, inteiro(jQuery, "pageSize", 10)) as numeric
+    local nTotal   := contar("SELECT COUNT(*) TOTAL" + cFiltro, aParams) as numeric
+
+    cQuery := "SELECT " + cCampos + cFiltro + " ORDER BY " + cOrdem + " OFFSET ? ROWS FETCH NEXT ? ROWS ONLY"
+    AAdd(aPagina, (nPagina - 1) * nTamanho)
+    AAdd(aPagina, nTamanho)
+
+    MPSysOpenQuery(preparar(cQuery, aPagina), cAlias)
+    while (cAlias)->(!Eof())
+        (cTabela)->(dbGoTo((cAlias)->RECNO))
+        AAdd(aItens, Eval(bJson))
+        (cAlias)->(dbSkip())
+    enddo
+    (cAlias)->(dbCloseArea())
+
+    jPagina["items"]   := aItens
+    jPagina["hasNext"] := (nPagina * nTamanho) < nTotal
+    jPagina["total"]   := nTotal
+return resposta(200, jPagina)

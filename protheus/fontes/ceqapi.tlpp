@@ -1,0 +1,63 @@
+#include "tlpp-core.th"
+#include "tlpp-rest.th"
+
+namespace custom.controleequipamentos
+
+@Get(endpoint="/controle-equipamentos/v1/resumo", description="Totais do painel")
+function U_CEQResumo() as logical
+return responder(CeqServico():new():resumo())
+
+@Get(endpoint="/controle-equipamentos/v1/equipamentos", description="Lista equipamentos com filtro e paginação")
+function U_CEQEqpLista() as logical
+return responder(CeqServico():new():listarEquipamentos(oRest:getQueryRequest()))
+
+@Post(endpoint="/controle-equipamentos/v1/equipamentos", description="Inclui equipamento")
+function U_CEQEqpInclui() as logical
+    local jCorpo := lerCorpo() as json
+return responder(iif(jCorpo == Nil, jsonInvalido(), CeqServico():new():incluirEquipamento(jCorpo)))
+
+@Put(endpoint="/controle-equipamentos/v1/equipamentos/:id", description="Altera equipamento")
+function U_CEQEqpAltera() as logical
+    local jCorpo := lerCorpo() as json
+return responder(iif(jCorpo == Nil, jsonInvalido(), CeqServico():new():alterarEquipamento(lerId(), jCorpo)))
+
+@Delete(endpoint="/controle-equipamentos/v1/equipamentos/:id", description="Exclui equipamento sem histórico")
+function U_CEQEqpExclui() as logical
+return responder(CeqServico():new():excluirEquipamento(lerId()))
+
+@Get(endpoint="/controle-equipamentos/v1/emprestimos", description="Lista empréstimos com filtro e paginação")
+function U_CEQEmpLista() as logical
+return responder(CeqServico():new():listarEmprestimos(oRest:getQueryRequest()))
+
+@Post(endpoint="/controle-equipamentos/v1/emprestimos", description="Registra empréstimo")
+function U_CEQEmpInclui() as logical
+    local jCorpo := lerCorpo() as json
+return responder(iif(jCorpo == Nil, jsonInvalido(), CeqServico():new():emprestar(jCorpo)))
+
+@Post(endpoint="/controle-equipamentos/v1/emprestimos/:id/devolucao", description="Registra devolução")
+function U_CEQEmpDevolve() as logical
+    local jCorpo := lerCorpo() as json
+return responder(iif(jCorpo == Nil, jsonInvalido(), CeqServico():new():devolver(lerId(), jCorpo)))
+
+static function lerId() as character
+    local jCaminho := oRest:getPathParamsRequest() as json
+return jCaminho["id"]
+
+static function lerCorpo() as json
+    local jCorpo := JsonObject():new() as json
+    local xCorpo := oRest:getBodyRequest() as variant
+
+    if ValType(xCorpo) == "J"
+        jCorpo := xCorpo
+    elseif ValType(xCorpo) != "C" .or. Left(AllTrim(xCorpo), 1) != "{" .or. ValType(jCorpo:fromJson(xCorpo)) == "C"
+        jCorpo := Nil
+    endif
+return jCorpo
+
+static function jsonInvalido() as json
+return CeqRegras():new():erro(400, "CEQ016", "O corpo da requisição não é um JSON válido.")
+
+static function responder(jResultado as json) as logical
+    oRest:setKeyHeaderResponse("Content-Type", "application/json; charset=utf-8")
+    oRest:setStatusCode(jResultado["status"])
+return oRest:setResponse(iif(jResultado["body"] == Nil, "", jResultado["body"]:toJson()))

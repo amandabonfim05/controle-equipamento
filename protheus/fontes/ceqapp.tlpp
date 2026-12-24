@@ -1,0 +1,6 @@
+#include "tlpp-core.th"
+#include "totvs.ch"
+
+user function CEQAPP()
+    FwCallApp("controle-equipamentos")
+return

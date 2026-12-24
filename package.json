@@ -1,0 +1,47 @@
+{
+  "name": "controle-equipamentos",
+  "version": "1.0.0",
+  "scripts": {
+    "start": "ng serve",
+    "build:pages": "ng build --configuration production,pages",
+    "build:protheus": "ng build --configuration production,protheus",
+    "test": "ng test --watch=false",
+    "test:e2e": "npm run build:pages && npm run build:protheus && playwright test",
+    "test:tlpp": "node scripts/verificar-tlpp.mjs"
+  },
+  "private": true,
+  "packageManager": "npm@10.9.9",
+  "dependencies": {
+    "@angular/animations": "^21.2.0",
+    "@angular/common": "^21.2.0",
+    "@angular/compiler": "^21.2.0",
+    "@angular/core": "^21.2.0",
+    "@angular/forms": "^21.2.0",
+    "@angular/platform-browser": "^21.2.0",
+    "@angular/platform-browser-dynamic": "^21.2.0",
+    "@angular/platform-server": "^21.2.0",
+    "@angular/router": "^21.2.0",
+    "@po-ui/ng-components": "^21.42.0",
+    "@po-ui/ng-templates": "^21.42.0",
+    "@po-ui/style": "^21.42.0",
+    "@totvs/common-assets": "^1.1.1",
+    "@totvs/po-theme": "^21",
+    "@totvs/protheus-lib-core": "^21.1.4",
+    "core-js": "^3.13.0",
+    "rxjs": "~7.8.0",
+    "rxjs-compat": "^6.6.3",
+    "subsink": "^1.0.2",
+    "tslib": "^2.3.0",
+    "zone.js": "~0.15.0"
+  },
+  "devDependencies": {
+    "@angular/build": "^21.2.34",
+    "@angular/cli": "^21.2.34",
+    "@angular/compiler-cli": "^21.2.0",
+    "@playwright/test": "^1.50.0",
+    "jsdom": "^28.0.0",
+    "prettier": "^3.8.1",
+    "typescript": "~5.9.2",
+    "vitest": "^4.0.8"
+  }
+}
